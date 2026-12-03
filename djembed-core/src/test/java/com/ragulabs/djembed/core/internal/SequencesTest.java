@@ -2,6 +2,7 @@ package com.ragulabs.djembed.core.internal;
 
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -59,6 +60,58 @@ class SequencesTest {
     void rejectsLimitsWithNoRoomForText() {
         assertThrows(IllegalArgumentException.class,
                 () -> Sequences.chunked(new long[][]{{0, 2}}, new long[][]{{-1, -1}}, 2, 1, 1));
+    }
+
+    @Test
+    void windowsRepeatThePromptHeader() {
+        // <s> p p w2 w2 w3 w3 w4 w5 </s>, a 2-token prompt: windows of 7 − 2 specials − 2 prompt = 3 text tokens.
+        long[][] ids = {{0, 20, 21, 10, 11, 12, 13, 14, 15, 2}};
+        long[][] words = {{-1, 0, 1, 2, 2, 3, 3, 4, 5, -1}};
+
+        Sequences seqs = Sequences.chunked(ids, words, 7, 1, 1, new int[]{2});
+
+        // The prompt is no window's text: the first starts after it, and every one leaves room to repeat it.
+        assertEquals(3, seqs.size());
+        assertRange(seqs, 0, 3, 5);
+        assertRange(seqs, 1, 5, 8);
+        assertRange(seqs, 2, 8, 9);
+        for (int s = 0; s < seqs.size(); s++) {
+            assertTrue(seqs.wrap(s));
+            assertEquals(1 + 2 + seqs.weight(s) + 1, seqs.length(s));
+            assertTrue(seqs.length(s) <= 7);
+        }
+    }
+
+    @Test
+    void inputsThatFitKeepTheirPromptInPlace() {
+        long[][] ids = {{0, 20, 21, 10, 2}};
+        long[][] words = {{-1, 0, 1, 2, -1}};
+
+        Sequences seqs = Sequences.chunked(ids, words, 8, 1, 1, new int[]{2});
+
+        assertEquals(1, seqs.size());
+        assertFalse(seqs.wrap(0));
+        assertRange(seqs, 0, 0, 5);
+    }
+
+    @Test
+    void rejectsAPromptLeavingNoRoomForText() {
+        long[][] ids = {{0, 20, 21, 22, 23, 10, 11, 2}};
+        long[][] words = {{-1, 0, 1, 2, 3, 4, 5, -1}};
+
+        assertThrows(IllegalArgumentException.class, () -> Sequences.chunked(ids, words, 6, 1, 1, new int[]{4}));
+    }
+
+    @Test
+    void promptHeadersEndWhereTheTextBegins() {
+        long[] prompt = {20, 21, 22};
+        long[][] ids = {
+                {0, 20, 21, 10, 2},  // the prompt's last token merged into the text's first
+                {0, 20, 21, 22, 10, 2},
+                {0, 20, 2},          // nothing but part of the prompt
+        };
+
+        assertArrayEquals(new int[]{2, 3, 1}, Sequences.promptHeaders(ids, 1, 1, prompt));
     }
 
     @Test

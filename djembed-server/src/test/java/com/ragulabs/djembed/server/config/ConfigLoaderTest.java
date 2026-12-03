@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -181,6 +182,51 @@ class ConfigLoaderTest {
 
         ConfigException e = assertThrows(ConfigException.class, () -> ConfigLoader.load(file));
         assertTrue(e.getMessage().contains("models[a].task is required"), e.getMessage());
+    }
+
+    @Test
+    void readsPrompts() throws IOException {
+        DjembedConfig config = ConfigLoader.load(write("""
+                models:
+                  - name: e5
+                    task: embed
+                    path: e5
+                    prompts:
+                      query: "query: "
+                      document: "passage: "
+                      clustering: ""
+                  - { name: bge, task: embed, path: bge }
+                """));
+
+        assertEquals(Map.of(PromptType.QUERY, "query: ", PromptType.DOCUMENT, "passage: ", PromptType.CLUSTERING, ""),
+                config.models().get(0).promptsByType());
+        assertTrue(config.models().get(1).promptsByType().isEmpty());
+    }
+
+    @Test
+    void rejectsInvalidPrompts() throws IOException {
+        assertConfigError("""
+                models:
+                  - { name: e, task: embed, path: e, prompts: { passage: "passage: " } }
+                """, "models[e].prompts: unknown input type 'passage'");
+        assertConfigError("""
+                models:
+                  - name: e
+                    task: embed
+                    path: e
+                    prompts:
+                      document:
+                """, "models[e].prompts.document has no value");
+        assertConfigError("""
+                models:
+                  - { name: r, task: rerank, path: r, prompts: { query: "query: " } }
+                """, "models[r].prompts does not apply to rerank models");
+    }
+
+    private void assertConfigError(String yaml, String messagePart) throws IOException {
+        Path file = write(yaml);
+        ConfigException e = assertThrows(ConfigException.class, () -> ConfigLoader.load(file));
+        assertTrue(e.getMessage().contains(messagePart), e.getMessage());
     }
 
     private Path write(String yaml) throws IOException {

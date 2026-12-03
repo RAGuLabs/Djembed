@@ -9,10 +9,12 @@ import com.linecorp.armeria.common.MediaType;
 import com.linecorp.armeria.server.ServerBuilder;
 import com.linecorp.armeria.testing.junit5.server.ServerExtension;
 import com.ragulabs.djembed.server.FakeEngines;
+import com.ragulabs.djembed.server.config.PromptType;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
 import java.io.IOException;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -25,6 +27,16 @@ class CohereServiceTest {
         @Override
         protected void configure(ServerBuilder sb) {
             sb.annotatedService(new CohereService(FakeEngines.registry()));
+        }
+    };
+
+    /** The embedding model with prompts: 7 and 9 characters, and none for clustering. */
+    @RegisterExtension
+    static final ServerExtension prompted = new ServerExtension() {
+        @Override
+        protected void configure(ServerBuilder sb) {
+            sb.annotatedService(new CohereService(FakeEngines.registry(Map.of(
+                    PromptType.QUERY, "query: ", PromptType.DOCUMENT, "passage: ", PromptType.CLUSTERING, ""))));
         }
     };
 
@@ -164,6 +176,32 @@ class CohereServiceTest {
                 {"query": "q", "documents": ["a"], "rank_fields": ["title"]}""", HttpStatus.BAD_REQUEST, "rank_fields");
         error("/v2/rerank", """
                 {"model": "fake-rerank", "query": "q", "documents": ["a"], "top_n": 0}""", HttpStatus.BAD_REQUEST, "top_n");
+    }
+
+    @Test
+    void inputTypeSelectsTheModelsPrompt() throws IOException {
+        assertEquals(9.0, promptedLength("\"search_query\""));
+        assertEquals(11.0, promptedLength("\"search_document\""));
+        assertEquals(2.0, promptedLength("\"clustering\""));
+        assertEquals(2.0, promptedLength("null"));
+
+        AggregatedHttpResponse missing = WebClient.of(prompted.httpUri()).prepare().post("/v2/embed")
+                .content(MediaType.JSON, """
+                        {"model": "fake-embed", "input_type": "classification", "texts": ["ab"]}""")
+                .execute().aggregate().join();
+        assertEquals(HttpStatus.BAD_REQUEST, missing.status());
+        assertTrue(JSON.readTree(missing.contentUtf8()).path("message").asText()
+                .contains("no prompt for input_type 'classification'"), missing.contentUtf8());
+    }
+
+    /** The first component of the vector of "ab" with {@code inputType}: its length, prompt included. */
+    private static double promptedLength(String inputType) throws IOException {
+        AggregatedHttpResponse response = WebClient.of(prompted.httpUri()).prepare().post("/v2/embed")
+                .content(MediaType.JSON, """
+                        {"model": "fake-embed", "input_type": %s, "texts": ["ab"]}""".formatted(inputType))
+                .execute().aggregate().join();
+        assertEquals(HttpStatus.OK, response.status(), response.contentUtf8());
+        return JSON.readTree(response.contentUtf8()).path("embeddings").path("float").get(0).get(0).asDouble();
     }
 
     private static JsonNode ok(String path, String body) throws IOException {

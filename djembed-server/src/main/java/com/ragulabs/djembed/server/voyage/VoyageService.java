@@ -19,8 +19,10 @@ import com.ragulabs.djembed.core.Embeddings;
 import com.ragulabs.djembed.core.RerankEngine;
 import com.ragulabs.djembed.core.RerankScores;
 import com.ragulabs.djembed.server.ModelRegistry;
+import com.ragulabs.djembed.server.config.PromptType;
 import com.ragulabs.djembed.server.api.ApiException;
 import com.ragulabs.djembed.server.api.JsonBodies;
+import com.ragulabs.djembed.server.api.Prompts;
 import com.ragulabs.djembed.server.api.Ranking;
 import com.ragulabs.djembed.server.json.FloatWriter;
 import com.ragulabs.djembed.server.json.JsonResponses;
@@ -29,7 +31,6 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -43,8 +44,9 @@ import java.util.concurrent.CompletableFuture;
  *
  * <p>As with Voyage, inputs over the model's token limit are truncated unless {@code truncation} is {@code false},
  * which refuses them instead. Text and float embeddings only: an {@code output_dtype} other than {@code float}, or an
- * {@code output_dimension} the model does not produce, is refused with a 400. {@code input_type} is validated and
- * has no effect: the prompts Voyage prepends for it belong to Voyage's own models.
+ * {@code output_dimension} the model does not produce, is refused with a 400. {@code input_type} selects the model's
+ * {@code query} or {@code document} prompt, in place of the ones Voyage puts before inputs for its own models; a
+ * model without prompts embeds every type alike.
  */
 @ExceptionHandler(VoyageExceptionHandler.class)
 @PathPrefix("/voyage/v1")
@@ -55,7 +57,6 @@ public final class VoyageService {
             .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
             .build();
 
-    private static final Set<String> INPUT_TYPES = Set.of("query", "document");
     private static final String FLOAT = "float";
     private static final String BASE64 = "base64";
 
@@ -65,7 +66,8 @@ public final class VoyageService {
         this.registry = registry;
     }
 
-    private record EmbedCall(String model, EmbeddingEngine engine, List<String> texts, boolean truncate, boolean base64) {
+    private record EmbedCall(String model, EmbeddingEngine engine, List<String> texts, String prompt, boolean truncate,
+                             boolean base64) {
     }
 
     private record RerankCall(String model, RerankEngine engine, String query, List<String> documents, int topK,
@@ -75,7 +77,7 @@ public final class VoyageService {
     @Post("/embeddings")
     public CompletableFuture<HttpResponse> embeddings(ServiceRequestContext ctx, AggregatedHttpRequest http) {
         return CompletableFuture.supplyAsync(() -> prepareEmbed(http), CpuPool.executor())
-                .thenCompose(call -> cancelWith(ctx, call.engine().embedAsync(call.texts()))
+                .thenCompose(call -> cancelWith(ctx, call.engine().embedAsync(call.texts(), call.prompt()))
                         .thenApply(embeddings -> renderEmbed(ctx, call, embeddings)));
     }
 
@@ -110,10 +112,7 @@ public final class VoyageService {
                 throw ApiException.badRequest("input[" + i + "] must be a non-empty string");
             }
         }
-        String inputType = request.inputType();
-        if (inputType != null && !INPUT_TYPES.contains(inputType)) {
-            throw ApiException.badRequest("invalid input_type '" + inputType + "', expected query, document or null");
-        }
+        String prompt = Prompts.resolve(registry, model, promptType(request.inputType()), request.inputType());
         if (request.outputDimension() != null && request.outputDimension() != engine.dimension()) {
             throw ApiException.badRequest("output_dimension " + request.outputDimension() + " is not available: model '"
                     + model + "' produces " + engine.dimension() + " dimensions");
@@ -126,7 +125,7 @@ public final class VoyageService {
         if (format != null && !format.equals(BASE64)) {
             throw ApiException.badRequest("invalid encoding_format '" + format + "', expected base64 or null");
         }
-        return new EmbedCall(model, engine, texts, !Boolean.FALSE.equals(request.truncation()), format != null);
+        return new EmbedCall(model, engine, texts, prompt, !Boolean.FALSE.equals(request.truncation()), format != null);
     }
 
     private static HttpResponse renderEmbed(ServiceRequestContext ctx, EmbedCall call, Embeddings embeddings) {
@@ -221,6 +220,18 @@ public final class VoyageService {
             writeUsage(json, scores.promptTokens());
             json.writeEndObject();
         });
+    }
+
+    /** The prompt type an {@code input_type} selects; {@code null} for none. */
+    private static PromptType promptType(String inputType) {
+        if (inputType == null) {
+            return null;
+        }
+        return switch (inputType) {
+            case "query" -> PromptType.QUERY;
+            case "document" -> PromptType.DOCUMENT;
+            default -> throw ApiException.badRequest("invalid input_type '" + inputType + "', expected query, document or null");
+        };
     }
 
     private static String modelName(String requested) {

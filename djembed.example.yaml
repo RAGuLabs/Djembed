@@ -11,3 +11,13 @@ models:
     task: rerank
     path: models/bge-reranker-v2-m3
     device: cuda:0
+  # A model trained with prompts: the request's input_type picks the one put before each input.
+  # - name: multilingual-e5-large
+  #   task: embed
+  #   path: models/multilingual-e5-large
+  #   device: cuda:0
+  #   prompts:
+  #     query: "query: "
+  #     document: "passage: "
+  #     classification: "query: "
+  #     clustering: "query: "

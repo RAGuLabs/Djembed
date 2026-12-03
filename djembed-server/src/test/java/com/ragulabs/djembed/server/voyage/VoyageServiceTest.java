@@ -9,6 +9,7 @@ import com.linecorp.armeria.common.MediaType;
 import com.linecorp.armeria.server.ServerBuilder;
 import com.linecorp.armeria.testing.junit5.server.ServerExtension;
 import com.ragulabs.djembed.server.FakeEngines;
+import com.ragulabs.djembed.server.config.PromptType;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
@@ -16,6 +17,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Base64;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -28,6 +30,15 @@ class VoyageServiceTest {
         @Override
         protected void configure(ServerBuilder sb) {
             sb.annotatedService(new VoyageService(FakeEngines.registry()));
+        }
+    };
+
+    /** The embedding model with a 7-character query prompt and no document prompt. */
+    @RegisterExtension
+    static final ServerExtension prompted = new ServerExtension() {
+        @Override
+        protected void configure(ServerBuilder sb) {
+            sb.annotatedService(new VoyageService(FakeEngines.registry(Map.of(PromptType.QUERY, "query: "))));
         }
     };
 
@@ -74,6 +85,26 @@ class VoyageServiceTest {
         assertEquals(4f, buffer.getFloat(0));
         assertEquals(1f, buffer.getFloat(4));
         assertEquals(0.5f, buffer.getFloat(8));
+    }
+
+    @Test
+    void inputTypeSelectsTheModelsPrompt() throws IOException {
+        assertEquals(9.0, promptedLength("\"query\""));
+        assertEquals(2.0, promptedLength("null"));
+
+        AggregatedHttpResponse missing = postTo(prompted, EMBEDDINGS, """
+                {"model": "fake-embed", "input": ["ab"], "input_type": "document"}""");
+        assertEquals(HttpStatus.BAD_REQUEST, missing.status());
+        assertTrue(JSON.readTree(missing.contentUtf8()).path("detail").asText()
+                .contains("no prompt for input_type 'document'"), missing.contentUtf8());
+    }
+
+    /** The first component of the vector of "ab" with {@code inputType}: its length, prompt included. */
+    private static double promptedLength(String inputType) throws IOException {
+        AggregatedHttpResponse response = postTo(prompted, EMBEDDINGS, """
+                {"model": "fake-embed", "input": ["ab"], "input_type": %s}""".formatted(inputType));
+        assertEquals(HttpStatus.OK, response.status(), response.contentUtf8());
+        return JSON.readTree(response.contentUtf8()).path("data").get(0).path("embedding").get(0).asDouble();
     }
 
     @Test
@@ -202,7 +233,11 @@ class VoyageServiceTest {
     }
 
     private static AggregatedHttpResponse post(String path, String body) {
-        return WebClient.of(server.httpUri()).prepare().post(path).content(MediaType.JSON, body)
+        return postTo(server, path, body);
+    }
+
+    private static AggregatedHttpResponse postTo(ServerExtension target, String path, String body) {
+        return WebClient.of(target.httpUri()).prepare().post(path).content(MediaType.JSON, body)
                 .execute().aggregate().join();
     }
 }

@@ -137,6 +137,16 @@ public final class HfTokenizer implements AutoCloseable {
         return new Encoded(ids, extra, tokens, firstTruncated);
     }
 
+    /** Ids of {@code text} on its own, without special tokens: a prompt as it starts the encoding of a longer text. */
+    public long[] idsWithoutSpecials(String text) {
+        long encoding = LIB.encode(handle, text, false);
+        try {
+            return LIB.getTokenIds(encoding);
+        } finally {
+            LIB.deleteEncoding(encoding);
+        }
+    }
+
     /** Special tokens before the text of a single-sequence encoding. */
     public long[] prefix() {
         return prefix.clone();

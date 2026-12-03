@@ -42,12 +42,19 @@ Voyage AI compatible APIs.
 | `models[].long-input` | `truncate` | Embed: `truncate`, or `chunk` into averaged windows |
 | `models[].pooling` | from model | Embed: `cls`, `mean` or `last_token`, when the graph does not pool |
 | `models[].normalize` | `true` | Embed: L2-normalise vectors |
+| `models[].prompts` | none | Embed: text put before inputs, by `input_type`: `query`, `document`, `classification`, `clustering` |
 | `models[].activation` | `sigmoid` | Rerank: `sigmoid` or `none` (raw logit) |
 
 | Environment variable | Description |
 |---|---|
 | `DJEMBED_CONFIG` | Config file when no CLI argument is given (default `./djembed.yaml`) |
 | `DJEMBED_API_KEYS` | Comma-separated API keys, added to `server.api-keys` |
+
+Models trained with prompts, such as E5, take them under `prompts`, and the request's `input_type` picks one:
+Cohere's `search_query` and Voyage's `query` the `query` prompt, `search_document` and `document` the `document` one,
+Cohere's `classification` and `clustering` their own. A type the model has no prompt for is refused with a 400 (`""`
+accepts it without one); requests without `input_type`, and OpenAI's, get none. Long inputs in `chunk` mode repeat the
+prompt in every window.
 
 See `djembed.example.yaml` and `docker/`. Prometheus metrics are served at `/metrics`.
 

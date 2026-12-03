@@ -9,12 +9,20 @@ import com.ragulabs.djembed.core.RerankOptions;
 import com.ragulabs.djembed.core.ScoreActivation;
 
 import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.EnumMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Objects;
 
 /**
  * A model served under {@code name}, which is what clients pass in the {@code model} request field.
  * {@code path} points to the model directory; a relative path is resolved against the directory of the
  * configuration file. Unset settings fall back to the engine defaults.
+ *
+ * <p>{@code prompts} maps {@link PromptType} keys to the text put before inputs of that type, for models trained
+ * with prompts (E5's {@code "query: "} and {@code "passage: "}); {@code ""} accepts a type without a prompt.
  */
 public record ModelConfig(
         String name,
@@ -29,7 +37,8 @@ public record ModelConfig(
         LongInputStrategy longInput,
         PoolingMode pooling,
         Boolean normalize,
-        ScoreActivation activation) {
+        ScoreActivation activation,
+        Map<String, String> prompts) {
 
     public ModelConfig {
         if (name == null || name.isBlank()) {
@@ -45,6 +54,7 @@ public record ModelConfig(
             rejectFor(name, "long-input", longInput, "rerank");
             rejectFor(name, "pooling", pooling, "rerank");
             rejectFor(name, "normalize", normalize, "rerank");
+            rejectFor(name, "prompts", prompts, "rerank");
         } else {
             rejectFor(name, "activation", activation, "embed");
         }
@@ -53,6 +63,33 @@ public record ModelConfig(
         } catch (IllegalArgumentException e) {
             throw new IllegalArgumentException("models[" + name + "]: " + e.getMessage(), e);
         }
+        promptsByType(name, prompts);
+        prompts = prompts == null ? null : Collections.unmodifiableMap(new LinkedHashMap<>(prompts));
+    }
+
+    /** The configured prompts by input type; empty when the model takes none. */
+    public Map<PromptType, String> promptsByType() {
+        return promptsByType(name, prompts);
+    }
+
+    private static Map<PromptType, String> promptsByType(String name, Map<String, String> prompts) {
+        Map<PromptType, String> byType = new EnumMap<>(PromptType.class);
+        if (prompts == null) {
+            return byType;
+        }
+        for (Map.Entry<String, String> entry : prompts.entrySet()) {
+            PromptType type = Arrays.stream(PromptType.values())
+                    .filter(t -> t.key().equals(entry.getKey()))
+                    .findFirst()
+                    .orElseThrow(() -> new IllegalArgumentException("models[" + name + "].prompts: unknown input type '"
+                            + entry.getKey() + "', expected query, document, classification or clustering"));
+            if (entry.getValue() == null) {
+                throw new IllegalArgumentException("models[" + name + "].prompts." + entry.getKey()
+                        + " has no value: use \"\" to accept the type without a prompt");
+            }
+            byType.put(type, entry.getValue());
+        }
+        return byType;
     }
 
     private static void rejectFor(String name, String key, Object value, String taskName) {
@@ -113,6 +150,7 @@ public record ModelConfig(
 
     ModelConfig resolveAgainst(Path baseDir) {
         return path.isAbsolute() ? this : new ModelConfig(name, task, baseDir.resolve(path).normalize(), device,
-                maxBatchSize, tokenBudget, maxInputTokens, maxQueuedInputs, tf32, longInput, pooling, normalize, activation);
+                maxBatchSize, tokenBudget, maxInputTokens, maxQueuedInputs, tf32, longInput, pooling, normalize, activation,
+                prompts);
     }
 }

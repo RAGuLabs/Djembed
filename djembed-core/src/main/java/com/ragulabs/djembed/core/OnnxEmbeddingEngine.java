@@ -163,6 +163,17 @@ public final class OnnxEmbeddingEngine implements EmbeddingEngine {
 
     @Override
     public CompletableFuture<Embeddings> embedAsync(List<String> texts) {
+        return embedAsync(texts, null);
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>When long inputs are chunked, every window of a split input starts with the prompt's tokens, after the
+     * special tokens; an input that fits is embedded exactly as with {@link LongInputStrategy#TRUNCATE}.
+     */
+    @Override
+    public CompletableFuture<Embeddings> embedAsync(List<String> texts, String prompt) {
         int count = texts.size();
         if (count == 0) {
             return CompletableFuture.completedFuture(new Embeddings(new float[0], 0, dimension, 0, -1));
@@ -173,15 +184,45 @@ public final class OnnxEmbeddingEngine implements EmbeddingEngine {
                 throw new IllegalArgumentException("texts[" + i + "] is null");
             }
         }
-        return scheduler.submitAsync(count, lifecycle, future -> tokenize(future, input));
+        String applied = prompt == null || prompt.isEmpty() ? null : prompt;
+        return scheduler.submitAsync(count, lifecycle, future -> tokenize(future, input, applied));
     }
 
-    private EmbedJob tokenize(CompletableFuture<Embeddings> future, String[] texts) {
+    private EmbedJob tokenize(CompletableFuture<Embeddings> future, String[] texts, String prompt) {
+        if (prompt != null) {
+            for (int i = 0; i < texts.length; i++) {
+                texts[i] = prompt + texts[i];
+            }
+        }
         Encoded encoded = tokenizer.encode(texts, chunk);
-        Sequences seqs = chunk
-                ? Sequences.chunked(encoded.ids(), encoded.aux(), maxInputTokens, prefix.length, suffix.length)
-                : Sequences.whole(encoded.ids());
-        return new EmbedJob(future, encoded, seqs, texts.length, dimension, normalize);
+        if (!chunk) {
+            return new EmbedJob(future, encoded, Sequences.whole(encoded.ids()), null, texts.length, dimension, normalize);
+        }
+        int[] headers = prompt == null ? null
+                : Sequences.promptHeaders(encoded.ids(), prefix.length, suffix.length, tokenizer.idsWithoutSpecials(prompt));
+        Sequences seqs = Sequences.chunked(encoded.ids(), encoded.aux(), maxInputTokens, prefix.length, suffix.length, headers);
+        return new EmbedJob(future, encoded, seqs, windowStarts(encoded.ids(), headers, seqs), texts.length, dimension, normalize);
+    }
+
+    /**
+     * Per split input with a prompt, what each of its windows starts with: the special tokens, then the prompt's;
+     * {@code null} where the special tokens alone do.
+     */
+    private long[][] windowStarts(long[][] ids, int[] headers, Sequences seqs) {
+        if (headers == null) {
+            return null;
+        }
+        long[][] starts = new long[ids.length][];
+        for (int s = 0; s < seqs.size(); s++) {
+            int source = seqs.source(s);
+            int header = headers[source];
+            if (seqs.wrap(s) && header > 0 && starts[source] == null) {
+                long[] start = Arrays.copyOf(prefix, prefix.length + header);
+                System.arraycopy(ids[source], prefix.length, start, prefix.length, header);
+                starts[source] = start;
+            }
+        }
+        return starts;
     }
 
     /** A request in flight: its sequences and the vectors they accumulate into. */
@@ -189,21 +230,30 @@ public final class OnnxEmbeddingEngine implements EmbeddingEngine {
 
         final long[][] ids;
         final Sequences seqs;
+        final long[][] windowStarts;
         final int count;
         final long tokens;
         final int firstTruncated;
         final float[] vectors;
         final float[] weights;
 
-        EmbedJob(CompletableFuture<Embeddings> future, Encoded encoded, Sequences seqs, int count, int dimension, boolean normalize) {
+        EmbedJob(CompletableFuture<Embeddings> future, Encoded encoded, Sequences seqs, long[][] windowStarts, int count,
+                 int dimension, boolean normalize) {
             super(future, seqs.lengths(), seqs.size());
             this.ids = encoded.ids();
             this.seqs = seqs;
+            this.windowStarts = windowStarts;
             this.count = count;
             this.tokens = encoded.tokens();
             this.firstTruncated = encoded.firstTruncated();
             this.vectors = new float[count * dimension];
             this.weights = normalize ? null : new float[count];
+        }
+
+        /** What a window of input {@code source} starts with. */
+        long[] windowStart(int source, long[] specials) {
+            long[] own = windowStarts == null ? null : windowStarts[source];
+            return own != null ? own : specials;
         }
     }
 
@@ -220,9 +270,10 @@ public final class OnnxEmbeddingEngine implements EmbeddingEngine {
         @Override
         public void putRow(int row, EmbedJob job, int s) {
             Sequences seqs = job.seqs;
+            int source = seqs.source(s);
             boolean wrap = seqs.wrap(s);
-            workspace.putRow(row, job.ids[seqs.source(s)], seqs.from(s), seqs.to(s),
-                    wrap ? prefix : null, wrap ? suffix : null, null);
+            workspace.putRow(row, job.ids[source], seqs.from(s), seqs.to(s),
+                    wrap ? job.windowStart(source, prefix) : null, wrap ? suffix : null, null);
         }
 
         @Override

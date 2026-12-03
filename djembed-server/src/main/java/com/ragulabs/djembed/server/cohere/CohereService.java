@@ -17,8 +17,10 @@ import com.ragulabs.djembed.core.Embeddings;
 import com.ragulabs.djembed.core.RerankEngine;
 import com.ragulabs.djembed.core.RerankScores;
 import com.ragulabs.djembed.server.ModelRegistry;
+import com.ragulabs.djembed.server.config.PromptType;
 import com.ragulabs.djembed.server.api.ApiException;
 import com.ragulabs.djembed.server.api.JsonBodies;
+import com.ragulabs.djembed.server.api.Prompts;
 import com.ragulabs.djembed.server.api.Ranking;
 import com.ragulabs.djembed.server.json.FloatWriter;
 import com.ragulabs.djembed.server.json.JsonResponses;
@@ -27,7 +29,6 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -41,6 +42,9 @@ import java.util.concurrent.CompletableFuture;
  * embedding types, image inputs, start truncation, token caps below the model limit, rank fields) are refused with
  * a 400 rather than silently ignored. Scheduling hints ({@code priority}) and chunking hints ({@code max_chunks_per_doc})
  * are accepted and ignored.
+ *
+ * <p>{@code input_type} selects the model's prompt ({@code search_query} its {@code query} prompt,
+ * {@code search_document} its {@code document} one); a model without prompts embeds every type alike.
  */
 @ExceptionHandler(CohereExceptionHandler.class)
 public final class CohereService {
@@ -50,7 +54,6 @@ public final class CohereService {
             .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
             .build();
 
-    private static final Set<String> TEXT_INPUT_TYPES = Set.of("search_document", "search_query", "classification", "clustering");
     private static final String FLOAT = "float";
 
     private enum Version {
@@ -89,7 +92,8 @@ public final class CohereService {
         return rerank(ctx, request, Version.V2);
     }
 
-    private record EmbedCall(EmbeddingEngine engine, List<String> texts, boolean byType, boolean rejectTruncation) {
+    private record EmbedCall(EmbeddingEngine engine, List<String> texts, String prompt, boolean byType,
+                             boolean rejectTruncation) {
     }
 
     private record RerankCall(RerankEngine engine, String query, List<String> texts, int topN, boolean returnDocuments) {
@@ -97,7 +101,7 @@ public final class CohereService {
 
     private CompletableFuture<HttpResponse> embed(ServiceRequestContext ctx, AggregatedHttpRequest http, Version version) {
         return CompletableFuture.supplyAsync(() -> prepareEmbed(http, version), CpuPool.executor())
-                .thenCompose(call -> cancelWith(ctx, call.engine().embedAsync(call.texts()))
+                .thenCompose(call -> cancelWith(ctx, call.engine().embedAsync(call.texts(), call.prompt()))
                         .thenApply(embeddings -> renderEmbed(ctx, version, call, embeddings)));
     }
 
@@ -123,7 +127,7 @@ public final class CohereService {
         }
 
         List<String> texts = texts(request, version);
-        validateInputType(request.inputType());
+        String prompt = Prompts.resolve(registry, model, promptType(request.inputType()), request.inputType());
         boolean byType = embeddingTypes(request.embeddingTypes());
         if (request.outputDimension() != null && request.outputDimension() != engine.dimension()) {
             throw ApiException.badRequest("output_dimension " + request.outputDimension() + " is not available: model '"
@@ -132,7 +136,7 @@ public final class CohereService {
         if (request.maxTokens() != null && request.maxTokens() < engine.maxInputTokens()) {
             throw ApiException.badRequest("max_tokens below the model limit (" + engine.maxInputTokens() + ") is not supported");
         }
-        return new EmbedCall(engine, texts, byType, truncateNone(request.truncate()));
+        return new EmbedCall(engine, texts, prompt, byType, truncateNone(request.truncate()));
     }
 
     private static HttpResponse renderEmbed(ServiceRequestContext ctx, Version version, EmbedCall call, Embeddings embeddings) {
@@ -312,14 +316,20 @@ public final class CohereService {
         return part.text();
     }
 
-    private static void validateInputType(String inputType) {
-        if (inputType == null || TEXT_INPUT_TYPES.contains(inputType)) {
-            return;
+    /** The prompt type an {@code input_type} selects; {@code null} for none. */
+    private static PromptType promptType(String inputType) {
+        if (inputType == null) {
+            return null;
         }
-        if (inputType.equals("image")) {
-            throw ApiException.badRequest("image inputs are not supported");
-        }
-        throw ApiException.badRequest("invalid input_type '" + inputType + "', expected one of " + TEXT_INPUT_TYPES);
+        return switch (inputType) {
+            case "search_query" -> PromptType.QUERY;
+            case "search_document" -> PromptType.DOCUMENT;
+            case "classification" -> PromptType.CLASSIFICATION;
+            case "clustering" -> PromptType.CLUSTERING;
+            case "image" -> throw ApiException.badRequest("image inputs are not supported");
+            default -> throw ApiException.badRequest("invalid input_type '" + inputType
+                    + "', expected search_document, search_query, classification or clustering");
+        };
     }
 
     /** Whether types were requested explicitly (v1 then answers by type); only float embeddings are produced. */

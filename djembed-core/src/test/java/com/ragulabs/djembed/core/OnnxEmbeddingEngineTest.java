@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -16,6 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class OnnxEmbeddingEngineTest {
 
     private static final String MODEL = "bge-m3";
+    private static final String PROMPT = "query: ";
 
     private static OnnxEmbeddingEngine engine;
 
@@ -115,6 +117,37 @@ class OnnxEmbeddingEngineTest {
             assertEquals(1.0, norm(e.vector(0)), 1e-4);
             assertTrue(e.promptTokens() > 32, "the whole text is tokenized, not a truncated prefix");
             assertTrue(cosine(e.vector(0), e.vector(1)) > 0.5);
+        }
+    }
+
+    @Test
+    void promptIsJoinedToEveryText() {
+        List<String> texts = List.of("Qual è il termine di prescrizione?", "Il gatto dorme sul divano.");
+
+        Embeddings prompted = engine.embed(texts, PROMPT);
+        Embeddings joined = engine.embed(texts.stream().map(text -> PROMPT + text).toList());
+
+        assertArrayEquals(joined.vector(0), prompted.vector(0), 1e-6f);
+        assertArrayEquals(joined.vector(1), prompted.vector(1), 1e-6f);
+        assertEquals(joined.promptTokens(), prompted.promptTokens());
+        assertTrue(cosine(prompted.vector(0), engine.embed(texts).vector(0)) < 0.9999, "the prompt changes the vector");
+    }
+
+    @Test
+    void everyChunkedWindowStartsWithThePrompt() {
+        try (OnnxEmbeddingEngine chunking = OnnxEmbeddingEngine.load(TestModels.model(MODEL), EmbeddingOptions.defaults()
+                .withEngine(TestModels.engine().withMaxInputTokens(32))
+                .withLongInput(LongInputStrategy.CHUNK))) {
+            String shortText = "Il gatto dorme sul divano.";
+            String longText = "La frase parla di diritto civile, contratti e obbligazioni tra le parti. ".repeat(8);
+
+            // An input that fits is embedded as without chunking.
+            assertArrayEquals(engine.embed(List.of(shortText), PROMPT).vector(0),
+                    chunking.embed(List.of(shortText), PROMPT).vector(0), 1e-5f);
+            // Joining the prompt by hand puts it in the first window only.
+            float[] everyWindow = chunking.embed(List.of(longText), PROMPT).vector(0);
+            float[] firstWindow = chunking.embed(List.of(PROMPT + longText)).vector(0);
+            assertTrue(cosine(everyWindow, firstWindow) < 0.9999);
         }
     }
 

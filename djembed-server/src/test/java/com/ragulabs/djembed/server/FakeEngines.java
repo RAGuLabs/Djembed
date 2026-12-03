@@ -5,6 +5,7 @@ import com.ragulabs.djembed.core.Embeddings;
 import com.ragulabs.djembed.core.EngineOverloadedException;
 import com.ragulabs.djembed.core.RerankEngine;
 import com.ragulabs.djembed.core.RerankScores;
+import com.ragulabs.djembed.server.config.PromptType;
 
 import java.util.List;
 import java.util.Map;
@@ -26,6 +27,14 @@ public final class FakeEngines {
 
     public static ModelRegistry registry() {
         return new ModelRegistry(Map.of(EMBED, new Embedder()), Map.of(RERANK, new Reranker()));
+    }
+
+    /**
+     * As {@link #registry()}, with {@code prompts} for the embedding model. The fake embedder joins a prompt to the
+     * text, so the first component of a vector, the text's length, tells which prompt was used.
+     */
+    public static ModelRegistry registry(Map<PromptType, String> prompts) {
+        return new ModelRegistry(Map.of(EMBED, new Embedder()), Map.of(RERANK, new Reranker()), Map.of(EMBED, prompts));
     }
 
     /** Vector of a text: {@code [length, 1, 0.5]}. Texts longer than {@link #LIMIT} chars count as truncated. */
