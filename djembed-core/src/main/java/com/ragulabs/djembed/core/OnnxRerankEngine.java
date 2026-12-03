@@ -144,6 +144,7 @@ public final class OnnxRerankEngine implements RerankEngine {
         final long[][] ids;
         final long[][] types;
         final long tokens;
+        final int firstTruncated;
         final float[] scores;
 
         RerankJob(CompletableFuture<RerankScores> future, Encoded encoded, Sequences seqs) {
@@ -151,6 +152,7 @@ public final class OnnxRerankEngine implements RerankEngine {
             this.ids = encoded.ids();
             this.types = encoded.aux();
             this.tokens = encoded.tokens();
+            this.firstTruncated = encoded.firstTruncated();
             this.scores = new float[encoded.ids().length];
         }
     }
@@ -181,7 +183,7 @@ public final class OnnxRerankEngine implements RerankEngine {
 
         @Override
         public RerankScores finish(RerankJob job) {
-            return new RerankScores(job.scores, job.tokens);
+            return new RerankScores(job.scores, job.tokens, job.firstTruncated);
         }
     }
 

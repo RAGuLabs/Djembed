@@ -26,6 +26,7 @@ slf4j-api = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }
 logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
 langchain4j-cohere = { module = "dev.langchain4j:langchain4j-cohere", version.ref = "langchain4j-beta" }
 langchain4j-open-ai-official = { module = "dev.langchain4j:langchain4j-open-ai-official", version.ref = "langchain4j-beta" }
+langchain4j-voyage-ai = { module = "dev.langchain4j:langchain4j-voyage-ai", version.ref = "langchain4j-beta" }
 langchain4j-http-client-jdk = { module = "dev.langchain4j:langchain4j-http-client-jdk", version.ref = "langchain4j" }
 junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }

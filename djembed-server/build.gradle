@@ -19,6 +19,7 @@ dependencies {
     // The clients RAGu uses: tests prove wire compatibility with them, not with our reading of the docs.
     testImplementation libs.langchain4j.cohere
     testImplementation libs.langchain4j.open.ai.official
+    testImplementation libs.langchain4j.voyage.ai
     testRuntimeOnly libs.langchain4j.http.client.jdk
 }
 

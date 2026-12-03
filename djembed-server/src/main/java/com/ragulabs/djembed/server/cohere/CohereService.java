@@ -19,6 +19,7 @@ import com.ragulabs.djembed.core.RerankScores;
 import com.ragulabs.djembed.server.ModelRegistry;
 import com.ragulabs.djembed.server.api.ApiException;
 import com.ragulabs.djembed.server.api.JsonBodies;
+import com.ragulabs.djembed.server.api.Ranking;
 import com.ragulabs.djembed.server.json.FloatWriter;
 import com.ragulabs.djembed.server.json.JsonResponses;
 

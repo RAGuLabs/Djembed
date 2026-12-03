@@ -7,13 +7,15 @@
 ![sonatype-nexus](https://img.shields.io/maven-metadata/v?label=snapshot&metadataUrl=https%3A%2F%2Fcentral.sonatype.com%2Frepository%2Fmaven-snapshots%2Fcom%2Fragulabs%2Fdjembed%2Fdjembed-core%2Fmaven-metadata.xml)
 ![docker-hub](https://img.shields.io/docker/v/ragulabs/djembed?sort=semver&color=blue&label=docker)
 
-Distributed Java Embeddings: an ONNX Runtime server for embedding and reranking models, with Cohere and OpenAI
-compatible APIs.
+Distributed Java Embeddings: an ONNX Runtime server for embedding and reranking models, with Cohere, OpenAI and
+Voyage AI compatible APIs.
 
 ## Why
 
-- **One server, both standards.** Cohere `/v1|v2/embed` and `/v1|v2/rerank`, OpenAI `/v1/embeddings` and
-  `/v1/models`: existing Cohere and OpenAI clients work unchanged, for embeddings and reranking alike.
+- **One server, three standards.** Cohere `/v1|v2/embed` and `/v1|v2/rerank`, OpenAI `/v1/embeddings` and
+  `/v1/models`, Voyage AI `/voyage/v1/embeddings` and `/voyage/v1/rerank`: existing clients work unchanged, for
+  embeddings and reranking alike. Voyage's own paths answer as OpenAI and Cohere, so Voyage clients take
+  `http://<host>:8080/voyage/v1` as base URL (`voyageai.Client(base_url=...)`, LangChain4j `baseUrl(...)`).
 - **No performance trade-off.** On the same GPU, up to 1.8× the throughput of Text Embeddings Inference and 6× that
   of Infinity, never more than 15% behind (see [Benchmark](#benchmark)).
 - **Java end to end.** Server and embeddable library on the JVM, no Python runtime: off-heap buffers, batching across

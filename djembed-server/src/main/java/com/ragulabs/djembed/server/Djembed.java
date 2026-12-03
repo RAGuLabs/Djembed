@@ -14,6 +14,8 @@ import com.ragulabs.djembed.server.config.DjembedConfig;
 import com.ragulabs.djembed.server.metrics.DjembedMetrics;
 import com.ragulabs.djembed.server.openai.OpenAiExceptionHandler;
 import com.ragulabs.djembed.server.openai.OpenAiService;
+import com.ragulabs.djembed.server.voyage.VoyageExceptionHandler;
+import com.ragulabs.djembed.server.voyage.VoyageService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -67,18 +69,21 @@ public final class Djembed {
 
         Function<? super HttpService, ? extends HttpService> cohereAuth = Function.identity();
         Function<? super HttpService, ? extends HttpService> openAiAuth = Function.identity();
+        Function<? super HttpService, ? extends HttpService> voyageAuth = Function.identity();
         if (apiKeys.isEmpty()) {
             log.warn("No API keys configured: the API is open to anyone who can reach port {}", config.server().port());
         } else {
             ApiKeyAuth auth = ApiKeyAuth.of(apiKeys);
             cohereAuth = auth.decorator(CohereExceptionHandler::unauthorized);
             openAiAuth = auth.decorator(OpenAiExceptionHandler::unauthorized);
+            voyageAuth = auth.decorator(VoyageExceptionHandler::unauthorized);
         }
         Function<? super HttpService, ? extends HttpService> httpMetrics =
                 MetricCollectingService.newDecorator(MeterIdPrefixFunction.ofDefault("djembed.http"));
 
         sb.annotatedService().decorator(cohereAuth).decorator(httpMetrics).build(new CohereService(registry));
         sb.annotatedService().decorator(openAiAuth).decorator(httpMetrics).build(new OpenAiService(registry));
+        sb.annotatedService().decorator(voyageAuth).decorator(httpMetrics).build(new VoyageService(registry));
         return sb.build();
     }
 

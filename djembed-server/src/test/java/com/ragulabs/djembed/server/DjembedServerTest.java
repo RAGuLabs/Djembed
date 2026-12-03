@@ -60,10 +60,17 @@ class DjembedServerTest {
         assertEquals(HttpStatus.UNAUTHORIZED, openAi.status());
         assertEquals("invalid_api_key", JSON.readTree(openAi.contentUtf8()).path("error").path("code").asText());
 
+        AggregatedHttpResponse voyage = post("/voyage/v1/rerank", """
+                {"model": "fake-rerank", "query": "q", "documents": ["a"]}""", "Bearer wrong");
+        assertEquals(HttpStatus.UNAUTHORIZED, voyage.status());
+        assertTrue(JSON.readTree(voyage.contentUtf8()).path("detail").asText().contains("API key"));
+
         assertEquals(HttpStatus.OK, post("/v2/embed", """
                 {"model": "fake-embed", "texts": ["a"]}""", "Bearer " + KEY).status());
         assertEquals(HttpStatus.OK, post("/v1/embeddings", """
                 {"model": "fake-embed", "input": "a"}""", "bearer other").status());
+        assertEquals(HttpStatus.OK, post("/voyage/v1/embeddings", """
+                {"model": "fake-embed", "input": "a"}""", "Bearer " + KEY).status());
     }
 
     @Test

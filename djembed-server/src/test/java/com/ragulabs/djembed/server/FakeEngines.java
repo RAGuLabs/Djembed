@@ -71,7 +71,10 @@ public final class FakeEngines {
         }
     }
 
-    /** Score of a document: {@code 0.9} when it contains the query, else its length / 1000. */
+    /**
+     * Score of a document: {@code 0.9} when it contains the query, else its length / 1000. A query and document longer
+     * than {@link #LIMIT} chars together count as truncated.
+     */
     static final class Reranker implements RerankEngine {
 
         @Override
@@ -84,11 +87,15 @@ public final class FakeEngines {
 
         private static RerankScores compute(String query, List<String> documents) {
             float[] scores = new float[documents.size()];
+            int firstTruncated = -1;
             for (int i = 0; i < scores.length; i++) {
                 String document = documents.get(i);
                 scores[i] = document.contains(query) ? 0.9f : document.length() / 1000f;
+                if (firstTruncated < 0 && query.length() + document.length() > LIMIT) {
+                    firstTruncated = i;
+                }
             }
-            return new RerankScores(scores, documents.size() * 10L);
+            return new RerankScores(scores, documents.size() * 10L, firstTruncated);
         }
 
         @Override

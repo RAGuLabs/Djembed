@@ -16,8 +16,8 @@ import java.util.function.BiFunction;
 import java.util.function.Function;
 
 /**
- * Requires {@code Authorization: Bearer <key>} with one of the configured keys, as both Cohere and OpenAI clients
- * send it.
+ * Requires {@code Authorization: Bearer <key>} with one of the configured keys, as Cohere, OpenAI and Voyage AI
+ * clients send it.
  *
  * <p>Only SHA-256 digests of the keys are kept, and a presented key is compared against every one of them in
  * constant time, so neither the comparison nor the number of keys tried leaks through timing.

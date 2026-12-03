@@ -47,6 +47,19 @@ class OnnxRerankEngineTest {
     }
 
     @Test
+    void reportsTruncatedPairs() {
+        try (OnnxRerankEngine small = OnnxRerankEngine.load(TestModels.model(MODEL), RerankOptions.defaults()
+                .withEngine(TestModels.engine().withMaxInputTokens(48)))) {
+            RerankScores fits = small.score(QUERY, List.of(IRRELEVANT));
+            RerankScores cut = small.score(QUERY, List.of(IRRELEVANT, LONG));
+
+            assertEquals(-1, fits.firstTruncated());
+            assertEquals(1, cut.firstTruncated());
+            assertTrue(cut.promptTokens() <= 2 * 48);
+        }
+    }
+
+    @Test
     void concurrentRequestsGetTheirOwnScores() {
         List<List<String>> requests = List.of(
                 List.of(RELEVANT, IRRELEVANT), List.of(LONG), List.of(IRRELEVANT, LONG, RELEVANT),

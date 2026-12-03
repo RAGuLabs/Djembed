@@ -1,10 +1,10 @@
-package com.ragulabs.djembed.server.cohere;
+package com.ragulabs.djembed.server.api;
 
 import com.ragulabs.djembed.core.RerankScores;
 
 import java.util.Arrays;
 
-final class Ranking {
+public final class Ranking {
 
     private Ranking() {
     }
@@ -13,7 +13,7 @@ final class Ranking {
      * Document indices by descending score, ties by ascending index. Sorts packed primitive keys: the high half is
      * the score mapped to an int that orders like the float, inverted for descending order; the low half is the index.
      */
-    static int[] descending(RerankScores scores) {
+    public static int[] descending(RerankScores scores) {
         int count = scores.count();
         long[] keys = new long[count];
         for (int i = 0; i < count; i++) {
